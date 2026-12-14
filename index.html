@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#101418">
+<meta name="mobile-web-app-capable" content="yes">
+<title>R2 Controller</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%;
+    background: #101418; color: #e8edf2;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+  body {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas: "bar" "stick" "sounds";
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  @media (orientation: landscape) {
+    body {
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: auto 1fr;
+      grid-template-areas: "bar bar" "stick sounds";
+    }
+  }
+
+  /* top bar */
+  #bar {
+    grid-area: bar;
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px;
+    border-bottom: 1px solid #232a32;
+  }
+  #status { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 15px; }
+  #dot { width: 12px; height: 12px; border-radius: 50%; background: #6b7580; flex: none; }
+  #dot.connecting { background: #e0b341; }
+  #dot.connected { background: #3ecf6e; box-shadow: 0 0 8px #3ecf6e; }
+  #dot.error { background: #e5484d; }
+  button {
+    font: inherit; border: none; border-radius: 10px; color: #fff;
+    padding: 12px 16px; font-weight: 600; touch-action: manipulation;
+  }
+  button:active { filter: brightness(1.25); }
+  #connect { background: #2f6fde; }
+  #stop { background: #e5484d; min-width: 76px; }
+
+  /* joystick */
+  #stickArea {
+    grid-area: stick;
+    display: flex; align-items: center; justify-content: center;
+    min-height: 0;
+    touch-action: none;
+  }
+  #base {
+    --size: min(78vw, 46vh, 320px);
+    position: relative;
+    width: var(--size); height: var(--size);
+    background: url(images/joystick-base.png) center / contain no-repeat;
+    touch-action: none;
+  }
+  @media (orientation: landscape) {
+    #base { --size: min(44vw, 72vh, 320px); }
+  }
+  #knob {
+    position: absolute; left: 25%; top: 25%;
+    width: 50%; height: 50%;
+    background: url(images/joystick-red.png) center / contain no-repeat;
+    pointer-events: none;
+    transition: transform .2s;
+  }
+  #base.dragging #knob { transition: none; }
+
+  /* sounds */
+  #sounds {
+    grid-area: sounds;
+    padding: 8px 12px 12px;
+    border-top: 1px solid #232a32;
+    max-height: 34dvh; overflow-y: auto;
+  }
+  @media (orientation: landscape) {
+    #sounds { max-height: none; border-top: none; border-left: 1px solid #232a32; }
+  }
+  #sounds h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #8a96a3; margin: 4px 0 8px; font-weight: 600; }
+  #soundGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+  #soundGrid button { background: #232a32; padding: 12px 6px; font-size: 14px; font-weight: 500; }
+  #soundGrid button:disabled { opacity: .4; }
+</style>
+</head>
+<body>
+
+<div id="bar">
+  <div id="status"><span id="dot"></span><span id="statusText">Not connected</span></div>
+  <button id="connect">Connect</button>
+  <button id="stop">STOP</button>
+</div>
+
+<div id="stickArea">
+  <div id="base"><div id="knob"></div></div>
+</div>
+
+<div id="sounds">
+  <h2>Sounds</h2>
+  <div id="soundGrid"></div>
+</div>
+
+<script>
+// ---------- Control hub protocol (from interface06.html) ----------
+const DEVICE_NAME = 'w32 ControlHub';
+const SERVICE = 'd9d9e9e0-aa4e-4797-8151-cb41cedaf2ad';
+const CHAR = 'd9d9e9e1-aa4e-4797-8151-cb41cedaf2ad';
+
+// index 0 = full forward, 31 = stop, 62 = full reverse
+const driveValues = [
+"140202FF659D","140202FA3538","140202F6F4B4","140202F2B430","140202ED57EE","140202EA2709",
+"140202E6E685","140202E3B620","140202DF41FF","140202DA115A","140202D6D0D6","140202D29052",
+"140202CE43EF","140202CA036B","140202C5F284","140202C28263","140202BE3D78","140202BA7DFC",
+"140202B6BC70","140202B2FCF4","140202AB7FEC","140202AA6FCD","140202A6AE41","140202A2EEC5",
+"140202A1DEA6","1402029E191A","1402029969FD","140202969812","14020292D896","1402028D3B48",
+"1402028A4BAF","140202897BCC","1402027DD457","1402027994D3","14020276653C","1402027225B8",
+"1402026EF605","1402026DC666","1402026896C3","1402026327A8","1402026107EA","1402025CE014",
+"14020259B0B1","14020255713D","140202502198","1402024B82C2","14020249A280","14020245630C",
+"140202412388","1402023BFC55","14020239DC17","140202337D5D","140202304D3E","1402022BEE64",
+"14020229CE26","140202214F2E","140202205F0F","1402021BD837","14020218E854","1402021429D8",
+"1402020F8A82","1402020CBAE1","140202070B8A"];
+const DRIVE_STOP = 31;
+
+// index 0 = full left, 32 = full right
+const turnValues = [
+"140201FC00AD","140201EA725A","140201E49394","140201DF14AC","140201D9746A","140201D1F562",
+"140201CC36FE","140201C697B4","140201C0F772","140201B918CC","140201B4C961","140201AE7A1A",
+"140201A7EB33","140201A2BB96","1402019C6C0B","14020196CD41","14020190AD87","1402018A1EFC",
+"14020184FF32","1402017EB167","14020178D1A1","1402017270EB","1402016C8314","14020166225E",
+"140201604298","1402015AD581","14020154344F","1402014F9715","14020149F7D3","1402014246B8",
+"1402013CD9E1","1402013548C8","140201002E3E"];
+const TURN_STRAIGHT = 17; // what interface06's joystick mapping produces for "straight"
+
+const sounds = [
+  ["grump","1E011B42AA"], ["scold","1E011A528B"], ["chitter","1E011962E8"],
+  ["chattering","1E011872C9"], ["i love you","1E01178326"], ["bleep","1E01169307"],
+  ["beep","1E0115A364"], ["whistle","1E0114B345"], ["descending","1E0113C3A2"],
+  ["excited","1E0112D383"], ["cheery","1E0111E3E0"], ["sad","1E0110F3C1"],
+  ["scream!!","1E010F101F"], ["startup","1E010E003E"], ["surprise!!","1E010C207C"],
+  ["story","1E010A40BA"], ["wow!","1E010860F8"], ["thbt","1E01068136"],
+  ["worried","1E0104A174"], ["dubious","1E0102C1B2"], ["startup 2","1E0101F1D1"],
+  ["thinking","1E0100E1F0"],
+];
+
+const hexToBytes = hex => new Uint8Array(hex.match(/../g).map(h => parseInt(h, 16)));
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------- Bluetooth ----------
+let device = null, characteristic = null, wakeLock = null;
+const dot = document.getElementById('dot');
+const statusText = document.getElementById('statusText');
+const connectBtn = document.getElementById('connect');
+
+function setStatus(state, text) {
+  dot.className = state;
+  statusText.textContent = text;
+  connectBtn.textContent = state === 'connected' ? 'Disconnect' : 'Connect';
+  document.querySelectorAll('#soundGrid button').forEach(b => b.disabled = state !== 'connected');
+}
+
+async function connect() {
+  if (!navigator.bluetooth) {
+    setStatus('error', 'Bluetooth not available: use Chrome on Android');
+    return;
+  }
+  try {
+    setStatus('connecting', 'Pick the control hub…');
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ name: DEVICE_NAME }],
+      optionalServices: [SERVICE],
+    });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    setStatus('connecting', 'Connecting…');
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE);
+    characteristic = await service.getCharacteristic(CHAR);
+    setStatus('connected', 'Connected');
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
+    stop();
+  } catch (e) {
+    characteristic = null;
+    setStatus(e.name === 'NotFoundError' ? '' : 'error',
+              e.name === 'NotFoundError' ? 'Not connected' : 'Failed: ' + e.message);
+  }
+}
+
+function onDisconnected() {
+  characteristic = null;
+  wakeLock?.release().catch(() => {}); wakeLock = null;
+  setStatus('error', 'Disconnected');
+}
+
+connectBtn.addEventListener('click', () => {
+  if (device?.gatt?.connected) { stop(); setTimeout(() => device.gatt.disconnect(), 300); }
+  else connect();
+});
+
+// ---------- Command queue ----------
+// The hub only takes one GATT write at a time, so writes go out one by one.
+// Only the latest drive/turn value is kept; sounds queue up.
+const pending = { turn: null, drive: null, sounds: [] };
+let pumping = false;
+
+async function write(hex) {
+  if (!characteristic) return;
+  try { await characteristic.writeValue(hexToBytes(hex)); }
+  catch (e) { console.warn('write failed', e); }
+}
+
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  while (characteristic && (pending.turn !== null || pending.drive !== null || pending.sounds.length)) {
+    if (pending.drive === DRIVE_STOP) {           // stop jumps the queue
+      pending.drive = null;
+      await write(driveValues[DRIVE_STOP]);
+      await sleep(100);
+      continue;
+    }
+    if (pending.turn !== null) {
+      const t = pending.turn; pending.turn = null;
+      await write(turnValues[t]);
+      await sleep(100);                           // same spacing interface06 used
+    }
+    if (pending.drive !== null) {
+      const d = pending.drive; pending.drive = null;
+      await write(driveValues[d]);
+      await sleep(100);
+    }
+    if (pending.sounds.length) {
+      await write(pending.sounds.shift());
+      await sleep(100);
+    }
+  }
+  pumping = false;
+}
+
+let lastTurn = null, lastDrive = null;
+function send(turn, drive) {
+  if (turn !== lastTurn) { pending.turn = turn; lastTurn = turn; }
+  if (drive !== lastDrive) { pending.drive = drive; lastDrive = drive; }
+  pump();
+}
+
+function stop() {
+  lastDrive = DRIVE_STOP;
+  pending.drive = DRIVE_STOP;
+  pending.turn = null;
+  pump();
+}
+
+function play(hex) { pending.sounds.push(hex); pump(); }
+
+document.getElementById('stop').addEventListener('click', () => { recenter(); stop(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { recenter(); stop(); } });
+
+// ---------- Joystick ----------
+// Same mapping as interface06: forward arc steers by angle, speed by distance;
+// pulling back reverses straight.
+const base = document.getElementById('base');
+const knob = document.getElementById('knob');
+let activePointer = null;
+
+function recenter() {
+  activePointer = null;
+  base.classList.remove('dragging');
+  knob.style.transform = 'translate(0px, 0px)';
+}
+
+function onMove(e) {
+  const r = base.getBoundingClientRect();
+  const maxPx = r.width / 4;
+  const dx = e.clientX - (r.left + r.width / 2);
+  const dy = e.clientY - (r.top + r.height / 2);
+  const angle = Math.atan2(dy, dx);
+  const distPx = Math.min(maxPx, Math.hypot(dx, dy));
+  knob.style.transform = `translate(${distPx * Math.cos(angle)}px, ${distPx * Math.sin(angle)}px)`;
+
+  const distance = distPx / maxPx * 64;   // interface06 works in a 0..64 range
+  if (distance < 8) { send(lastTurn ?? TURN_STRAIGHT, DRIVE_STOP); return; }  // deadzone
+
+  const driveAngle = Math.atan2(dx, -dy);
+  const limit = 0.75 * Math.PI;
+  let turn, drive;
+  if (Math.abs(driveAngle) < limit) {
+    turn  = (33 - 2) * (driveAngle + limit) / (2 * limit) + 2;
+    drive = 31 - 31 * distance / 64;
+  } else {
+    turn  = TURN_STRAIGHT;
+    drive = 31 + 31 * distance / 64;
+  }
+  send(clamp(Math.floor(turn), 0, turnValues.length - 1),
+       clamp(Math.floor(drive), 0, driveValues.length - 1));
+}
+
+base.addEventListener('pointerdown', e => {
+  if (activePointer !== null) return;
+  activePointer = e.pointerId;
+  base.setPointerCapture(e.pointerId);
+  base.classList.add('dragging');
+  onMove(e);
+});
+base.addEventListener('pointermove', e => { if (e.pointerId === activePointer) onMove(e); });
+const release = e => { if (e.pointerId === activePointer) { recenter(); stop(); } };
+base.addEventListener('pointerup', release);
+base.addEventListener('pointercancel', release);
+base.addEventListener('lostpointercapture', release);
+
+// ---------- Sound buttons ----------
+const grid = document.getElementById('soundGrid');
+for (const [name, hex] of sounds) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.disabled = true;
+  b.addEventListener('click', () => play(hex));
+  grid.appendChild(b);
+}
+</script>
+</body>
+</html>
