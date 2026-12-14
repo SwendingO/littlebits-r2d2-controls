@@ -37,7 +37,11 @@
     display: flex; align-items: center; gap: 10px;
     padding: 10px 12px;
     border-bottom: 1px solid #232a32;
+    flex-wrap: wrap;
   }
+  #navSlot { flex: 1 1 100%; }
+  #navSlot select { width: 100%; }
+  @media (orientation: landscape) { #navSlot { flex: 0 1 220px; order: 1; } }
   #status { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 15px; }
   #dot { width: 12px; height: 12px; border-radius: 50%; background: #6b7580; flex: none; }
   #dot.connecting { background: #e0b341; }
@@ -96,10 +100,12 @@
 <body>
 
 <div id="bar">
+  <div id="navSlot"></div>
   <div id="status"><span id="dot"></span><span id="statusText">Not connected</span></div>
-  <button id="connect">Connect</button>
-  <button id="stop">STOP</button>
+  <button id="connect" style="order:2">Connect</button>
+  <button id="stop" style="order:3">STOP</button>
 </div>
+<script src="nav.js"></script>
 
 <div id="stickArea">
   <div id="base"><div id="knob"></div></div>
